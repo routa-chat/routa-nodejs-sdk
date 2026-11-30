@@ -5,6 +5,7 @@ import type {
   TemplateOrigin,
   TemplateStatus,
   TemplateUnsupportedComponent,
+  TemplateVariable,
 } from '../../src/template/template'
 import type {
   TemplateButton,
@@ -134,4 +135,16 @@ test('the read shape of header and buttons discriminates on kind', () => {
   }
   void header
   void button
+})
+
+test('examples are optional on a variable, a text header and a url button', () => {
+  expectTypeOf<TemplateVariable['example']>().toEqualTypeOf<
+    string | undefined
+  >()
+  expectTypeOf<
+    Extract<TemplateHeader, { kind: 'text' }>['example']
+  >().toEqualTypeOf<string | undefined>()
+  expectTypeOf<
+    Extract<TemplateButton, { kind: 'url' }>['example']
+  >().toEqualTypeOf<string | undefined>()
 })
