@@ -25,12 +25,12 @@ jobs:
     name: Version or publish
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -45,22 +45,24 @@ jobs:
       - run: pnpm run check
 
       # Only used for the "Version Packages" PR here, not for publishing (see the next
-      # steps): changesets/action's own `publish` input captures the publish script's
-      # output inside its own process and never writes it anywhere a later step could grep,
-      # which the OIDC-fallback guard below needs. It also decides what got published by
-      # matching a "New tag:" line in that output — a string @changesets/cli 3.x no longer
-      # prints (it prints "Created git tags:" instead) — so `published`/`publishedPackages`
-      # would stay empty and no GitHub Release would ever be created, even after a real
-      # publish. Publishing is handled explicitly by the steps below instead.
+      # steps): the action's own `publish-script` input keeps the publish script's output
+      # inside its own process, where the OIDC-fallback guard below cannot grep it. So
+      # publishing is handled explicitly by the steps below instead.
       - name: Version packages
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@v2
         with:
-          version: pnpm run version
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version-script: pnpm run version
 
-      # hasChangesets == 'false' means there's nothing left to version: either this push just
+      # `changeset publish` creates an annotated git tag, which needs a committer identity.
+      # The action only configures one when it runs the publish itself.
+      - name: Configure the git identity for the release tag
+        if: steps.changesets.outputs.has-changesets == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # has-changesets == 'false' means there's nothing left to version: either this push just
       # merged the "Version Packages" PR and packages are waiting to go out, or there was
       # never anything pending. `changeset publish` is a safe no-op in the latter case — it
       # only publishes versions that aren't already on npm.
@@ -71,7 +73,7 @@ jobs:
       # from somewhere that isn't a trusted-publishing OIDC exchange.
       - name: Publish to npm
         id: publish
-        if: steps.changesets.outputs.hasChangesets == 'false'
+        if: steps.changesets.outputs.has-changesets == 'false'
         run: |
           set -o pipefail
           pnpm run release 2>&1 | tee publish.log
@@ -85,7 +87,7 @@ jobs:
       # further downstream to act on.
       - name: Detect whether this run published a new version
         id: detect
-        if: steps.changesets.outputs.hasChangesets == 'false'
+        if: steps.changesets.outputs.has-changesets == 'false'
         run: |
           set -euo pipefail
           name=$(node -p "require('./package.json').name")
@@ -108,7 +110,7 @@ jobs:
       # success, so this grep can only prove failure, never prove success; a clean grep
       # here is not on its own evidence that trusted publishing happened.
       - name: Guard against a known silent OIDC fallback (secondary check)
-        if: steps.changesets.outputs.hasChangesets == 'false'
+        if: steps.changesets.outputs.has-changesets == 'false'
         run: |
           if grep -qi "skipped oidc" publish.log; then
             echo "::error::pnpm logged 'Skipped OIDC' — its own trusted-publishing exchange failed and it fell back to a static credential (or none at all). Investigate before trusting this release."
