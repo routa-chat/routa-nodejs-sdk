@@ -193,3 +193,96 @@ describe('serializeSubmitTemplateParams() — components', () => {
     expect(body.components?.header).toEqual({ kind: 'text', text: long })
   })
 })
+
+// The shapes below follow the API's route for `POST /v1/templates`
+// (`variable_examples`, and `example` on a text header and on a URL button).
+describe('serializeSubmitTemplateParams() — variable examples', () => {
+  it('sends variableExamples as variable_examples, keeping the order given', () => {
+    const body = serializeSubmitTemplateParams({
+      ...BASE,
+      bodyText: 'Order {{2}} of {{1}}.',
+      variableExamples: ['Ana', '1234'],
+    })
+
+    expect(body.variable_examples).toEqual(['Ana', '1234'])
+    expect(Object.keys(body)).not.toContain('variableExamples')
+  })
+
+  it('has no variable_examples key when none is given', () => {
+    const body = serializeSubmitTemplateParams(BASE)
+
+    expect(Object.keys(body)).not.toContain('variable_examples')
+  })
+
+  it('forwards an empty list and a wrong count for the API to judge', () => {
+    expect(
+      serializeSubmitTemplateParams({ ...BASE, variableExamples: [] })
+        .variable_examples
+    ).toEqual([])
+    expect(
+      serializeSubmitTemplateParams({
+        ...BASE,
+        variableExamples: ['a', ' ', ''],
+      }).variable_examples
+    ).toEqual(['a', ' ', ''])
+  })
+
+  it('sends the example of a text header', () => {
+    const body = serializeSubmitTemplateParams({
+      ...BASE,
+      components: {
+        header: { kind: 'text', text: 'Order {{1}}', example: 'A-10' },
+      },
+    })
+
+    expect(body.components?.header).toEqual({
+      kind: 'text',
+      text: 'Order {{1}}',
+      example: 'A-10',
+    })
+  })
+
+  it('sends the example of a url button, leaving the other buttons without one', () => {
+    const body = serializeSubmitTemplateParams({
+      ...BASE,
+      components: {
+        buttons: [
+          { kind: 'quick_reply', text: 'Thanks' },
+          {
+            kind: 'url',
+            text: 'Track',
+            url: 'https://example.com/track/{{1}}',
+            example: 'abc123',
+          },
+          { kind: 'url', text: 'Help', url: 'https://example.com/help' },
+        ],
+      },
+    })
+
+    expect(body.components?.buttons).toStrictEqual([
+      { kind: 'quick_reply', text: 'Thanks' },
+      {
+        kind: 'url',
+        text: 'Track',
+        url: 'https://example.com/track/{{1}}',
+        example: 'abc123',
+      },
+      { kind: 'url', text: 'Help', url: 'https://example.com/help' },
+    ])
+  })
+
+  it('has no example key on a text header or url button given without one', () => {
+    const body = serializeSubmitTemplateParams({
+      ...BASE,
+      components: {
+        header: { kind: 'text', text: 'Order update' },
+        buttons: [{ kind: 'url', text: 'Help', url: 'https://example.com' }],
+      },
+    })
+
+    expect(body.components).toStrictEqual({
+      header: { kind: 'text', text: 'Order update' },
+      buttons: [{ kind: 'url', text: 'Help', url: 'https://example.com' }],
+    })
+  })
+})

@@ -10,11 +10,26 @@ export interface SubmitTemplateParams {
   /** The channel id this template belongs to. */
   readonly channel: string
   readonly name: string
-  /** BCP-47 language code, e.g. `en_US`. */
+  /**
+   * The code WhatsApp uses for the language, from Meta's list of supported
+   * languages: `pt_BR`, `en_US`, `en`. It is not a BCP-47 tag: a region is
+   * joined with an underscore (`pt_BR`, not `pt-BR`).
+   */
   readonly language: string
   readonly category: TemplateCategory
   /** The body to submit for approval, with `{{1}}`, `{{2}}`, … positional placeholders. */
   readonly bodyText: string
+  /**
+   * One example per variable of `bodyText`, the first for `{{1}}`: the order of
+   * the numbers, not the order in which they appear in the text. **Required when
+   * the body has a variable**, with exactly one item for each, none empty or
+   * only spaces; leave it out for a body without one.
+   *
+   * WhatsApp's review reads them; no recipient receives them. They are stored,
+   * returned by the API and carried by `template.*` events and webhooks, so use
+   * no personal data and no real token.
+   */
+  readonly variableExamples?: readonly string[]
   /**
    * Header, footer and buttons. Leave it out for a body-only template. The SDK
    * checks the shape only; lengths, the number of buttons, URL and phone
@@ -24,13 +39,13 @@ export interface SubmitTemplateParams {
 }
 
 type SubmitTemplateRequestHeader =
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; example?: string }
   | { kind: 'media'; media_id: string }
 
 type SubmitTemplateRequestButton =
   | { kind: 'quick_reply'; text: string }
   | { kind: 'phone_number'; text: string; phone_number: string }
-  | { kind: 'url'; text: string; url: string }
+  | { kind: 'url'; text: string; url: string; example?: string }
 
 interface SubmitTemplateRequestComponents {
   header?: SubmitTemplateRequestHeader
@@ -44,6 +59,7 @@ interface SubmitTemplateRequestBody {
   language: string
   category: TemplateCategory
   body_text: string
+  variable_examples?: string[]
   components?: SubmitTemplateRequestComponents
 }
 
@@ -52,7 +68,11 @@ function serializeHeader(
 ): SubmitTemplateRequestHeader {
   switch (header.kind) {
     case 'text':
-      return { kind: 'text', text: header.text }
+      return {
+        kind: 'text',
+        text: header.text,
+        ...(header.example !== undefined ? { example: header.example } : {}),
+      }
     case 'media':
       return { kind: 'media', media_id: header.mediaId }
   }
@@ -71,7 +91,12 @@ function serializeButton(
         phone_number: button.phoneNumber,
       }
     case 'url':
-      return { kind: 'url', text: button.text, url: button.url }
+      return {
+        kind: 'url',
+        text: button.text,
+        url: button.url,
+        ...(button.example !== undefined ? { example: button.example } : {}),
+      }
   }
 }
 
@@ -104,6 +129,9 @@ export function serializeSubmitTemplateParams(
     language: params.language,
     category: params.category,
     body_text: params.bodyText,
+    ...(params.variableExamples !== undefined
+      ? { variable_examples: [...params.variableExamples] }
+      : {}),
     ...(params.components !== undefined
       ? { components: serializeComponents(params.components) }
       : {}),

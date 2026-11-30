@@ -13,6 +13,21 @@ import {
 export class MessagesResource {
   constructor(private readonly http: HttpClient) {}
 
+  /**
+   * Sends a text or an approved template (`POST /v1/messages`, API key scope
+   * `messages:write`). The answer is `status: 'accepted'`: delivery is
+   * asynchronous. A template send carries exactly what the template takes — see
+   * `SendMessageTemplateParams`:
+   *
+   * - `RoutaInvalidRequestError` (`422`) `content_rejected` — a parameter is
+   *   missing, surplus, wrongly combined or empty, or WhatsApp would refuse its
+   *   value. No `param`; the `message` names the field and repeats no value.
+   * - For the file of a media header: `404` `media_not_found` (not a file of
+   *   this project), `422` `media_not_ready` or `422`
+   *   `media_content_type_rejected`.
+   * - `422` `request_invalid` — a field is missing or of the wrong type;
+   *   `param` names it (`template.button_parameters.0.index`).
+   */
   async send(params: SendMessageParams): Promise<Message> {
     const { data: raw, headers } =
       await this.http.requestWithHeaders<RawMessage>({

@@ -55,7 +55,9 @@ interface RoutaEventEnvelope {
  * `events.list()` and by `webhooks.constructEvent()` alike. `data`'s shape
  * depends on `type`; it is read as `unknown` here rather than a type
  * specific to each kind, since interpreting it belongs to whoever consumes
- * it, not to parsing the envelope.
+ * it, not to parsing the envelope. It is the API's own JSON, in snake_case
+ * (`content.header_parameter`, `variables[].example`), not a parsed `Message`
+ * or `Template`.
  *
  * The final member is a catch-all for any `type` this SDK version does not
  * recognize yet — deserializing to it instead of throwing lets a caller

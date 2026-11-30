@@ -3,6 +3,7 @@ import { type RoutaConfig, resolveConfig } from '../../../src/config'
 import { RoutaApiError } from '../../../src/domain/errors/routa-api-error'
 import { RoutaBillingError } from '../../../src/domain/errors/routa-billing-error'
 import { RoutaConflictError } from '../../../src/domain/errors/routa-conflict-error'
+import { RoutaInvalidRequestError } from '../../../src/domain/errors/routa-invalid-request-error'
 import { createHttpClient } from '../../../src/http/http-client'
 
 function buildClient(
@@ -712,5 +713,71 @@ describe('request — maxRetries', () => {
     await assertion
 
     expect(fetchSpy).toHaveBeenCalledTimes(3)
+  })
+})
+
+// Bodies shaped like the API's `toRequestInvalidEnvelope` and the `details` it
+// sends for `template_variables_invalid`.
+describe('request — errors of a request the API refuses to read', () => {
+  async function refusal(error: Record<string, unknown>): Promise<unknown> {
+    const fetchSpy = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ error }, {}, 422))
+    const caught = await buildClient(fetchSpy)
+      .request({ method: 'POST', path: '/v1/messages' })
+      .catch((e: unknown) => e)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    return caught
+  }
+
+  it('maps request_invalid to a RoutaInvalidRequestError with its param', async () => {
+    const error = await refusal({
+      type: 'invalid_request_error',
+      code: 'request_invalid',
+      message:
+        '"template.button_parameters.0.index" is missing or does not have the documented format.',
+      param: 'template.button_parameters.0.index',
+      request_id: 'req_1',
+    })
+
+    expect(error).toBeInstanceOf(RoutaInvalidRequestError)
+    expect(error).toMatchObject({
+      statusCode: 422,
+      code: 'request_invalid',
+      type: 'invalid_request_error',
+      param: 'template.button_parameters.0.index',
+      details: undefined,
+    })
+  })
+
+  it('leaves param undefined when request_invalid names no field', async () => {
+    const error = await refusal({
+      type: 'invalid_request_error',
+      code: 'request_invalid',
+      message: 'The request does not have the documented shape.',
+      request_id: 'req_1',
+    })
+
+    expect(error).toMatchObject({ code: 'request_invalid', param: undefined })
+  })
+
+  it('exposes the reason and the counts of template_variables_invalid in details', async () => {
+    const error = await refusal({
+      type: 'invalid_request_error',
+      code: 'template_variables_invalid',
+      message: 'variable_examples must hold exactly one example per variable.',
+      param: 'variable_examples',
+      details: { reason: 'body_examples_count_mismatch', expected: 2, got: 1 },
+      request_id: 'req_1',
+    })
+
+    expect(error).toMatchObject({
+      param: 'variable_examples',
+      details: {
+        reason: 'body_examples_count_mismatch',
+        expected: 2,
+        got: 1,
+      },
+    })
   })
 })

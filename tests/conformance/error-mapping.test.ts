@@ -129,7 +129,7 @@ describe.skipIf(!apiReachable)('error mapping — real API server', () => {
     expect((error as RoutaInvalidRequestError).statusCode).toBe(422)
   })
 
-  it('422 for a `to` that fails the route format check — still a RoutaInvalidRequestError', async () => {
+  it('422 request_invalid — a `to` that fails the route format check, named in param', async () => {
     const { apiKey } = await provisionSharedApiKey(BASE_URL, ['messages:write'])
     const routa = new Routa({
       apiKey: apiKey.secret,
@@ -137,10 +137,7 @@ describe.skipIf(!apiReachable)('error mapping — real API server', () => {
       maxRetries: 0,
     })
 
-    // The route's schema rejects this before the use case runs, and the API
-    // answers with the framework's validation body rather than the
-    // `{ error: { code } }` envelope — so no API `code` to assert here, only
-    // that the SDK still raises the right class and status.
+    // The route's schema rejects this before the use case runs.
     const error = await routa.messages
       .send({
         channel: 'chan_doesnotexist',
@@ -150,7 +147,42 @@ describe.skipIf(!apiReachable)('error mapping — real API server', () => {
       .catch((e: unknown) => e)
 
     expect(error).toBeInstanceOf(RoutaInvalidRequestError)
-    expect((error as RoutaInvalidRequestError).statusCode).toBe(422)
+    const invalid = error as RoutaInvalidRequestError
+    expect(invalid.statusCode).toBe(422)
+    expect(invalid.code).toBe('request_invalid')
+    expect(invalid.param).toBe('to')
+    expect(invalid.message).not.toContain('not-a-phone-number')
+  })
+
+  it('422 request_invalid — param is the nested field in the API names, and no value is repeated', async () => {
+    const { apiKey } = await provisionSharedApiKey(BASE_URL, ['messages:write'])
+    const routa = new Routa({
+      apiKey: apiKey.secret,
+      baseURL: BASE_URL,
+      maxRetries: 0,
+    })
+
+    const error = await routa.messages
+      .send({
+        channel: 'chan_doesnotexist',
+        to: VALID_RECIPIENT,
+        template: {
+          id: 'tmpl_doesnotexist',
+          // Only untyped input gets a wrong type this far.
+          buttonParameters: [
+            { index: 'first' as unknown as number, text: 'secret-token' },
+          ],
+        },
+      })
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(RoutaInvalidRequestError)
+    const invalid = error as RoutaInvalidRequestError
+    expect(invalid.statusCode).toBe(422)
+    expect(invalid.code).toBe('request_invalid')
+    expect(invalid.param).toBe('template.button_parameters.0.index')
+    expect(invalid.details).toBeUndefined()
+    expect(invalid.message).not.toContain('secret-token')
   })
 
   it('422 content_rejected — text that fails server-side content validation', async () => {

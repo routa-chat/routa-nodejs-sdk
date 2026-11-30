@@ -10,7 +10,11 @@ import type { TemplateMediaId } from './template-media-id'
  * Nothing here checks lengths, button counts, URL or phone formats, or
  * WhatsApp's own rules: the API applies them and answers `422` with the
  * field at fault. Only the *shape* is enforced, so a field a kind needs
- * cannot be left out.
+ * cannot be left out, and a kind that holds no variable takes no `example`.
+ *
+ * An `example` is read by WhatsApp's review; no recipient receives it. It is
+ * stored with the template, returned by the API and carried by `template.*`
+ * events and webhooks, so it must hold no personal data and no real token.
  */
 
 /**
@@ -24,6 +28,12 @@ export type TemplateHeaderInput =
       readonly kind: 'text'
       /** At most 60 characters and at most one `{{1}}` placeholder; the API enforces it. */
       readonly text: string
+      /**
+       * An example of what goes in place of `{{1}}`. **Required when `text` has
+       * the placeholder**; the API refuses it on a text without one, and when it
+       * is empty or only spaces. Use no personal data and no real token.
+       */
+      readonly example?: string
     }
   | {
       readonly kind: 'media'
@@ -34,6 +44,8 @@ export type TemplateHeaderInput =
        * (`image`, `video`, `document`) from the upload.
        */
       readonly mediaId: TemplateMediaId
+      /** A media header holds no variable. */
+      readonly example?: never
     }
 
 /** The small grey line under a template's body. */
@@ -48,18 +60,29 @@ export type TemplateButtonInput =
       readonly kind: 'quick_reply'
       /** The label, at most 25 characters; the API enforces it. */
       readonly text: string
+      /** This button holds no variable. */
+      readonly example?: never
     }
   | {
       readonly kind: 'phone_number'
       readonly text: string
       /** The number the button dials. */
       readonly phoneNumber: string
+      /** This button holds no variable. */
+      readonly example?: never
     }
   | {
       readonly kind: 'url'
       readonly text: string
       /** The destination. It may contain exactly one `{{1}}` placeholder. */
       readonly url: string
+      /**
+       * An example of what goes in place of `{{1}}`: **that value alone**, not
+       * the whole URL. **Required when `url` has the placeholder**; the API
+       * refuses it on a URL without one, and when it is empty or only spaces.
+       * Use no personal data and no real token.
+       */
+      readonly example?: string
     }
 
 /**

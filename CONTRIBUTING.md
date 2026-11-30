@@ -43,12 +43,14 @@ Some conformance tests need none of this and always run. They use a local HTTP s
 
 ### Why a channel fixture is needed
 
-The suite provisions everything it can over the same HTTP routes a dashboard uses: an organization, a project and API keys. It does **not** provision a channel, so every scenario that needs one depends on `ROUTA_TEST_CHANNEL_ID` and is skipped without it. This was checked against the reference API (`routa` at `db2b824`), not assumed:
+The suite provisions everything it can over the same HTTP routes a dashboard uses: an organization, a project and API keys. It does **not** provision a channel, so every scenario that needs one depends on `ROUTA_TEST_CHANNEL_ID` and is skipped without it. This was checked against the reference API (`routa` at `2c85291`), not assumed:
 
 - The only route that creates a channel is the Meta Embedded Signup flow (`POST /v1/projects/{projectId}/channels/embedded_signup/start`, then the callback), an OAuth round trip with Meta. It always creates a `whatsapp_cloud` channel.
 - The `fake` provider exists and is registered in the API and the worker, but no route creates a channel that uses it. The only way to get one is to insert the row into Postgres directly (`tools/load-test/seed.ts` does). Provisioning through the database is a shortcut this suite does not take: it would need the database connection, and it would skip the very routes the SDK talks to.
 
-What is skipped without the fixture: sending a message and reading `origin`/`failureCode` back, the Quickstart, the two idempotency `409`s, the event `externalRef`, and everything that submits a template (components, the `404 template_media_not_found`, the `422`s with `param`). Scenarios that need only a project (error mapping, rate limit, media upload, template header media upload) do not depend on it.
+What is skipped without the fixture: sending a message and reading `origin`/`failureCode` back, the Quickstart, the two idempotency `409`s, the event `externalRef`, and everything that submits a template (components, variable examples, the `404 template_media_not_found`, the `422`s with `param`). Scenarios that need only a project (error mapping, rate limit, media upload, template header media upload) do not depend on it.
+
+No scenario, with or without the fixture, sends a template with `headerParameter` or `buttonParameters`: a send needs an approved template, and only WhatsApp approves one.
 
 `402 billing_error` on `messages.send()` cannot be provoked against the reference API for the same reason, and for one more: the API resolves the channel first, and a test project is never refused for billing, so it takes a live project that has spent its free messages. Spending those on the fixture project would break every other scenario. The `402` scenario (`billing-error.test.ts`) therefore serves an assembled response from a local server, built from the documented error envelope; its header comment says so.
 
