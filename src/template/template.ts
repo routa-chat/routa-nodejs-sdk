@@ -62,6 +62,12 @@ export type TemplateUnsupportedComponent =
 /** A positional `{{n}}` placeholder in a template's body. */
 export interface TemplateVariable {
   readonly index: number
+  /**
+   * The example written for this variable, which WhatsApp's review reads.
+   * Absent when the template has none for it: one created before examples were
+   * required, or imported without one.
+   */
+  readonly example?: string
 }
 
 /** A reusable, provider-approved message template. */
@@ -69,6 +75,7 @@ export interface Template {
   readonly id: TemplateId
   readonly channel: string
   readonly name: string
+  /** The language code WhatsApp uses, such as `pt_BR` or `en_US` — not a BCP-47 tag (`pt-BR`). */
   readonly language: string
   readonly category: TemplateCategory
   /**
