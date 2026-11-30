@@ -13,7 +13,12 @@ export type TemplateHeaderMediaFormat = 'image' | 'video' | 'document'
 
 /** The header of a template: a line of text, or one media file. */
 export type TemplateHeader =
-  | { readonly kind: 'text'; readonly text: string }
+  | {
+      readonly kind: 'text'
+      readonly text: string
+      /** The example of the header's `{{1}}`. Absent when the header has no variable, or no example for it. */
+      readonly example?: string
+    }
   | {
       readonly kind: 'media'
       readonly format: TemplateHeaderMediaFormat
@@ -34,7 +39,17 @@ export type TemplateButton =
       readonly text: string
       readonly phone_number: string
     }
-  | { readonly kind: 'url'; readonly text: string; readonly url: string }
+  | {
+      readonly kind: 'url'
+      readonly text: string
+      readonly url: string
+      /**
+       * The example of the URL's `{{1}}`. Absent when the URL has no variable,
+       * or no example for it. On a template imported from WhatsApp it is what
+       * WhatsApp holds, which may be a whole URL rather than the value alone.
+       */
+      readonly example?: string
+    }
 
 /**
  * Everything a template has besides its body. Each part is absent when the
