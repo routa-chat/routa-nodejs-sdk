@@ -66,6 +66,52 @@ test('a quick_reply button takes no url or phoneNumber', () => {
   void extra
 })
 
+test('a text header and a url button take an optional example', () => {
+  const header: TemplateHeaderInput = {
+    kind: 'text',
+    text: 'Order {{1}}',
+    example: 'A-10',
+  }
+  const button: TemplateButtonInput = {
+    kind: 'url',
+    text: 'Track',
+    url: 'https://example.com/{{1}}',
+    example: 'abc123',
+  }
+  void [header, button]
+})
+
+test('a media header, a quick_reply and a phone_number button take no example', () => {
+  // Built apart from the annotated constant, so that it is the type that
+  // refuses the key and not only the excess check of an object literal.
+  const media = { kind: 'media', mediaId: MEDIA_ID, example: 'x' } as const
+  const quickReply = {
+    kind: 'quick_reply',
+    text: 'Thanks',
+    example: 'x',
+  } as const
+  const phone = {
+    kind: 'phone_number',
+    text: 'Call',
+    phoneNumber: '+15550001111',
+    example: 'x',
+  } as const
+
+  // @ts-expect-error — a media header holds no variable.
+  const header: TemplateHeaderInput = media
+  // @ts-expect-error — a quick_reply button holds no variable.
+  const first: TemplateButtonInput = quickReply
+  // @ts-expect-error — a phone_number button holds no variable.
+  const second: TemplateButtonInput = phone
+  void [header, first, second]
+})
+
+test('variableExamples is an optional list of strings, one per body variable', () => {
+  expectTypeOf<SubmitTemplateParams['variableExamples']>().toEqualTypeOf<
+    readonly string[] | undefined
+  >()
+})
+
 test('a media header needs mediaId, and only a TemplateMediaId fits', () => {
   // @ts-expect-error — a `media` header needs `mediaId`.
   const missing: TemplateHeaderInput = { kind: 'media' }
