@@ -55,7 +55,7 @@ await routa.messages.send({
 })
 ```
 
-`text` and `template` are mutually exclusive — passing both is a compile error.
+`text` and `template` are mutually exclusive — passing both is a compile error. A template whose header or buttons hold a variable, or whose header is a file, takes [more than `bodyParameters`](#send-a-template).
 
 ## Authentication
 
@@ -165,7 +165,7 @@ const media = await routa.media.upload({ sourceUrl: 'https://example.com/photo.p
 
 The upload is synchronous: the returned `Media` is already `ready` and has a signed `url` (valid for 15 minutes; `routa.media.retrieve(media.id)` issues a fresh one). The API key needs the `media:write` scope. The mode is a choice, not a mix: `file` always comes with `contentType`, and `sourceUrl` comes alone — anything else does not compile. `contentType` is what tells the API the type; a `Blob`'s own `type` is not read. Streams are not accepted, only a whole `Uint8Array` or `Blob`.
 
-**`messages.send()` does not accept media yet.** The upload is useful today to keep the `id`, but no message method in this SDK sends it.
+**No method sends a media message yet.** The one place `messages.send()` takes this `id` is the [media header of a template](#send-a-template).
 
 The SDK checks neither size nor type; the API does, and a refused upload throws a `RoutaInvalidRequestError` with status `422`. Its `code` says why:
 
@@ -227,20 +227,61 @@ const template = await routa.templates.submit({
 console.log(template.id, template.status) // tmpl_… 'submitted'
 ```
 
+`language` is the code WhatsApp uses in Meta's list of supported languages, such as `pt_BR`, `en_US` or `en`. It is not a BCP-47 tag: a region is joined with an underscore (`pt_BR`, not `pt-BR`).
+
 The answer is `submitted`, **not** `approved`: Routa records the template and sends it to WhatsApp afterwards, and WhatsApp decides later. Follow the `template.*` events — see [Webhooks](#webhooks) — to learn when it becomes `approved`, `rejected` or `failed`. A template that ends up `failed` (read `failureCode`) can only be corrected in the dashboard.
+
+#### Variables and their examples
+
+Every `{{n}}` placeholder needs an example, which WhatsApp reads to review the template. A template with a variable and no example for it is refused.
+
+| Where the placeholder is | Send the example in | What it holds |
+| --- | --- | --- |
+| Body | `variableExamples`, required when `bodyText` has a variable | Exactly one item per variable. The first is for `{{1}}`: the order of the numbers, not the order in the text |
+| Text header | `components.header.example`, required when `text` has `{{1}}` | The example of that variable |
+| URL button | `example` on the button, required when `url` has `{{1}}` | Only the value that replaces `{{1}}`, not the whole URL |
+
+None of them may be empty or only spaces, and a component without a variable takes none. A media header, a `quick_reply` button and a `phone_number` button hold no variable, so their types do not allow `example`.
+
+```ts
+const template = await routa.templates.submit({
+  channel: 'chan_...',
+  name: 'invoice_ready',
+  language: 'pt_BR',
+  category: 'utility',
+  bodyText: 'Olá {{1}}, a fatura {{2}} chegou.',
+  variableExamples: ['Ana', '1234'], // {{1}}, then {{2}}
+  components: {
+    header: { kind: 'text', text: 'Pedido {{1}}', example: 'A-10' },
+    buttons: [
+      {
+        kind: 'url',
+        text: 'Ver fatura',
+        url: 'https://example.com/invoices/{{1}}',
+        example: 'abc123', // the value alone
+      },
+    ],
+  },
+})
+console.log(template.variables) // [{ index: 1, example: 'Ana' }, { index: 2, example: '1234' }]
+```
+
+**Use made-up values.** Examples are stored with the template, returned by the API and carried by `template.*` events and webhooks, so they must hold no personal data and no real token. No recipient receives them.
+
+#### Components
 
 Header, footer and buttons are typed by `kind`, so a field a kind needs cannot be left out:
 
 | Component | Shape |
 | --- | --- |
-| Header, text | `{ kind: 'text', text }` |
+| Header, text | `{ kind: 'text', text, example? }` — `example` when `text` has `{{1}}` |
 | Header, media | `{ kind: 'media', mediaId }` — the `id` of a `TemplateMedia` from `uploadMedia()`. A `MediaId` from `media.upload()` does not compile here |
 | Footer | `{ text }` |
 | Button, quick reply | `{ kind: 'quick_reply', text }` |
 | Button, phone | `{ kind: 'phone_number', text, phoneNumber }` |
-| Button, link | `{ kind: 'url', text, url }` |
+| Button, link | `{ kind: 'url', text, url, example? }` — `example` when `url` has `{{1}}` |
 
-A template you read back (`submit()`, `retrieve()`, `list()`) carries the same parts in `template.components`, in the API's own field names (`media_id`, `phone_number`), and a media header also has its `format` (`image`, `video` or `document`), which the API derives from the upload. `components` is absent for a body-only template.
+A template you read back (`submit()`, `retrieve()`, `list()`) carries the same parts in `template.components`, in the API's own field names (`media_id`, `phone_number`), and a media header also has its `format` (`image`, `video` or `document`), which the API derives from the upload. `components` is absent for a body-only template. The examples come back in `template.variables[].example`, `components.header.example` and `components.buttons[].example`; the key is absent when there is none, as on a template created before examples were required. On a template imported from WhatsApp they are whatever WhatsApp holds, so a button's example may be a whole URL.
 
 `uploadMedia()` needs the `templates:write` scope, like `submit()`. Its `contentType` is `image/jpeg` or `image/png` (up to 5 MiB), `video/mp4` (16 MiB) or `application/pdf` (100 MiB); the API derives the header format from it. Unlike `media.upload()` it takes bytes only, no `sourceUrl`.
 
@@ -250,14 +291,76 @@ The SDK checks only the shape, not the rules: lengths, the number of buttons, UR
 | --- | --- | --- |
 | `template_name_invalid` | `name` | The name breaks WhatsApp's naming rules. |
 | `template_components_invalid` | `body_text`, `components.header`, `components.footer` or `components.buttons` | A component breaks a rule. `param` names the component, not the item inside it (there is no `components.buttons.0.url`): the `message` says what is wrong, and only the first problem found is reported. |
-| `template_variables_invalid`, `capability_unsupported` | — | The body's placeholders are not valid, or the channel cannot send templates. |
+| `template_variables_invalid` | `variable_examples`, `variable_examples.0`, `components.header.example` or `components.buttons.0.example`; none for a placeholder error | An example is missing, empty, miscounted or given to a component without a variable, or the body's placeholders are not valid. `details.reason` says which. |
+| `capability_unsupported` | — | The channel cannot send templates. |
 | `template_media_invalid` (from `uploadMedia()`) | — | `contentType` is not supported, the file's first bytes do not match it, or it is over its type's cap. |
+
+`param` uses the API's own field names (`variable_examples`, not `variableExamples`), and its positions start at 0: `variable_examples.1` is the example of `{{2}}`, and the number in `components.buttons.0.example` is the button's position in `buttons`.
 
 A `mediaId` that does not exist in your project — including one uploaded in another project — is `404 template_media_not_found`, also a `RoutaInvalidRequestError`. The API checks the channel first, so an unknown channel answers `404 channel_not_found` whatever the `mediaId`.
 
 Neither `submit()` nor `uploadMedia()` is idempotent: these routes ignore `Idempotency-Key`, so the SDK sends none. Like every request, they are retried after a network failure or a `5xx`; if the first attempt had gone through and only the response was lost, the retry creates a second template (a new `tmpl_…` with the same name) or stores the file again. Set `maxRetries: 0` if you would rather risk a failed call than a duplicate, and `list()` the templates before resubmitting after an error you could not read.
 
 Editing, deleting and syncing templates are not available: the API offers them only to a logged-in dashboard session, not to an API key.
+
+### Send a template
+
+Send an approved template with exactly the values it takes, on every send:
+
+| The template has | Send in `template` |
+| --- | --- |
+| Variables in the body | `bodyParameters`: one value per variable, the first for `{{1}}` |
+| A text header with `{{1}}` | `headerParameter: { text }` |
+| A media header | `headerParameter: { mediaId }`, plus an optional `filename` when the header is a document |
+| URL buttons with `{{1}}` | `buttonParameters`: one `{ index, text }` for each of those buttons |
+| Fixed text, a footer, a quick reply, a phone or a fixed URL button | Nothing |
+
+`index` is the button's position in `template.components.buttons`, starting at 0. **Every** button counts, whatever its kind: with a quick reply first, the first URL button is at `1`. `text` is the value that replaces `{{1}}` in the button's URL.
+
+```ts
+// Header: 'Pedido {{1}}'. Body: 'Olá {{1}}, a fatura {{2}} chegou.'
+// Buttons: 0 is a quick reply, 1 is the URL 'https://example.com/invoices/{{1}}'.
+await routa.messages.send({
+  channel: 'chan_...',
+  to: '+5581999999999',
+  template: {
+    id: 'tmpl_...',
+    bodyParameters: ['Ana', '1234'],
+    headerParameter: { text: 'A-10' },
+    buttonParameters: [{ index: 1, text: encodeURIComponent('fatura março') }],
+  },
+})
+```
+
+For a media header, upload the file with `routa.media.upload()` and send its `id`. The file used to create the template (`templates.uploadMedia()`) is only a sample for the review: its `TemplateMediaId` does not compile here. The header takes `image/jpeg` or `image/png`, `video/mp4` or `application/pdf`, according to its format, and a file received from a contact is refused.
+
+```ts
+import { readFile } from 'node:fs/promises'
+
+const invoice = await routa.media.upload({
+  file: await readFile('./invoice.pdf'),
+  contentType: 'application/pdf',
+})
+
+await routa.messages.send({
+  channel: 'chan_...',
+  to: '+5581999999999',
+  template: {
+    id: 'tmpl_...',
+    headerParameter: { mediaId: invoice.id, filename: 'invoice-1234.pdf' },
+  },
+})
+```
+
+**What WhatsApp refuses.** The API answers `422` `content_rejected` for these before accepting the message; the SDK neither checks nor rewrites a value:
+
+- a body or header value with a line break, a tab or more than 4 consecutive spaces;
+- a URL button value that is not percent-encoded: a space, a line break, an accented letter, an emoji or any other character outside visible ASCII. The value is added to the URL exactly as sent, so encode it yourself (`encodeURIComponent()` suits a single path segment or query value) and only once;
+- an empty or blank header value, file name or button value.
+
+A missing or surplus parameter is `422` `content_rejected` too. None of these refusals sets `param`; the `message` names the field and never repeats a value. A header file that is not in your project is `404` `media_not_found`, one that is not available `422` `media_not_ready`, and one of the wrong type `422` `media_content_type_rejected`.
+
+The values are stored in the message `content` (`header_parameter`, `button_parameters`) and carried by `message.*` events and webhooks, file name included. A message accepted by the API can still end `failed`: `failureCode` is `media_unavailable` when its file was removed before it was sent, and `provider_payment_issue` when WhatsApp refuses because of how the account pays it.
 
 ### Webhooks
 
@@ -312,6 +415,8 @@ export async function handleWebhook(request: Request): Promise<Response> {
 
 Event types the SDK knows include `message.accepted`, `message.sent`, `message.delivered`, `message.read`, `message.failed`, `message.received`, `channel.status_changed` and `template.*` (`submitted`, `pending`, `approved`, `rejected`, `paused`, `disabled`, `failed`, `category_changed`, `updated`, `deleted`). Every event also carries `externalRef`, the project's own `external_ref` or `null`. An event type introduced after your installed version still parses; it arrives as a generic event with a plain `string` `type` and `unknown` `data`, so it is safe to ignore.
 
+`event.data` is typed `unknown` and holds the API's own JSON, in snake_case, not the SDK's `Message` or `Template`. A `message.*` event of a template send carries `content.header_parameter` and `content.button_parameters`; a `template.*` event carries the template's examples in `variables[].example`, `components.header.example` and `components.buttons[].example`.
+
 While a secret is being rotated, pass both to accept either: `constructEvent(rawBody, header, [newSecret, oldSecret])`.
 
 If your endpoint was down, `routa.events.list()` returns the events you missed.
@@ -361,6 +466,32 @@ try {
     console.error(`Rejected (${error.code}) on field ${error.param ?? 'n/a'}: ${error.message}`)
   } else if (error instanceof RoutaApiError) {
     console.error(error.statusCode, error.code, error.requestId)
+  } else {
+    throw error
+  }
+}
+```
+
+A `422` with `code` `request_invalid` means the request did not have the documented shape: a field is missing or has the wrong type, as can happen with values that reach the SDK from untyped input. `param` is that field in the API's own names (`template.button_parameters.0.index`), and is absent when none can be named.
+
+`details` holds what a program can act on, under keys that depend on the `code`. Check the type of a value before using it:
+
+```ts
+import { RoutaInvalidRequestError } from '@routa-chat/sdk'
+
+try {
+  await routa.templates.submit({
+    channel: 'chan_...',
+    name: 'order_shipped',
+    language: 'en_US',
+    category: 'utility',
+    bodyText: 'Your order {{1}} shipped.',
+    variableExamples: [],
+  })
+} catch (error) {
+  if (error instanceof RoutaInvalidRequestError && error.code === 'template_variables_invalid') {
+    // 'variable_examples', 'body_examples_count_mismatch', 1
+    console.error(error.param, error.details?.['reason'], error.details?.['expected'])
   } else {
     throw error
   }
@@ -545,7 +676,7 @@ New in 0.3.0: [`media.upload()`](#upload-media), and [`templates.uploadMedia()` 
 
 Be aware of these gaps before you build on the SDK:
 
-- **Sending media, location or reactions.** `messages.send()` accepts only `text` and `template`. You can [upload media](#upload-media) and keep its `id`, but no message can reference it yet. Received and historical messages of these kinds are readable, but you cannot send them.
+- **Sending media, location or reactions.** `messages.send()` accepts only `text` and `template`. [Uploaded media](#upload-media) can be a template's [media header](#send-a-template), but not a message of its own. Received and historical messages of these kinds are readable, but you cannot send them.
 - **Editing, deleting or syncing templates.** You can submit, read and list them, but changing or removing one is dashboard-only: the API does not offer it to an API key.
 - **Channels.** There is no `routa.channels` namespace. Connect and manage channels in the dashboard, then pass the channel id to `send()`.
 
