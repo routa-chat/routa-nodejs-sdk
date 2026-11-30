@@ -178,3 +178,37 @@ describe('constructEvent()', () => {
     })
   })
 })
+
+describe('constructEvent() — data of message and template events', () => {
+  it.each([
+    {
+      type: 'message.accepted',
+      data: {
+        content: {
+          type: 'template',
+          template_id: 'tmpl_1',
+          body_parameters: [],
+          header_parameter: { media_id: 'med_1', filename: 'invoice.pdf' },
+          button_parameters: [{ index: 0, text: 'abc123' }],
+        },
+      },
+    },
+    {
+      type: 'template.submitted',
+      data: {
+        variables: [{ index: 1, example: 'Ana' }],
+        components: {
+          header: { kind: 'text', text: 'Order {{1}}', example: 'A-10' },
+          buttons: [{ kind: 'url', url: 'https://a/{{1}}', example: 'abc' }],
+        },
+      },
+    },
+  ])('hands over the data of $type exactly as sent', async ({ type, data }) => {
+    const body = eventBody({ type, data })
+
+    const event = await constructEvent(body, await sign(body, [SECRET]), SECRET)
+
+    expect(event.type).toBe(type)
+    expect(event.data).toStrictEqual(data)
+  })
+})
