@@ -43,12 +43,16 @@ export type {
   MessageContent,
   MessageOrigin,
   MessageStatus,
+  MessageTemplateButtonParameter,
+  MessageTemplateHeaderParameter,
 } from './message/message'
 export type { MessageId } from './message/message-id'
 export { isMessageId, toMessageId } from './message/message-id'
 export { MessagesResource } from './message/messages-resource'
 export type {
   SendMessageParams,
+  SendMessageTemplateButtonParameter,
+  SendMessageTemplateHeaderParameter,
   SendMessageTemplateParams,
 } from './message/send-message'
 
