@@ -23,7 +23,8 @@ export class TemplatesResource {
    * Submits a template for WhatsApp review (`POST /v1/templates`, API key scope
    * `templates:write`) and returns it as Routa recorded it. Pass `components`
    * for a header, a footer and up to 10 buttons; leave it out for a body-only
-   * template.
+   * template. Every `{{n}}` placeholder needs an example: `variableExamples`
+   * for the body, and `example` on a text header or URL button that has one.
    *
    * ```ts
    * const media = await routa.templates.uploadMedia({ file: bytes, contentType: 'image/png' })
@@ -33,10 +34,13 @@ export class TemplatesResource {
    *   language: 'en_US',
    *   category: 'utility',
    *   bodyText: 'Your order {{1}} shipped.',
+   *   variableExamples: ['A-10'],
    *   components: {
    *     header: { kind: 'media', mediaId: media.id },
    *     footer: { text: 'Reply STOP to opt out' },
-   *     buttons: [{ kind: 'url', text: 'Track', url: 'https://example.com/track/{{1}}' }],
+   *     buttons: [
+   *       { kind: 'url', text: 'Track', url: 'https://example.com/track/{{1}}', example: 'abc123' },
+   *     ],
    *   },
    * })
    * ```
@@ -60,8 +64,15 @@ export class TemplatesResource {
    *     `components.buttons`. There is no index or sub-field (nothing like
    *     `components.buttons.0.url`); the `message` says what is wrong. The API
    *     reports the first problem it finds, so fixing one may reveal the next.
-   *   - `template_variables_invalid` and `capability_unsupported` (the channel
-   *     cannot send templates) — no `param`.
+   *   - `template_variables_invalid` — an example is missing, empty, miscounted
+   *     or given to a component without a variable, and `param` names it:
+   *     `variable_examples`, `variable_examples.<position>`,
+   *     `components.header.example` or `components.buttons.<position>.example`,
+   *     positions from 0. The body's placeholders being invalid is the same
+   *     code with no `param`. `details.reason` tells the cases apart.
+   *   - `capability_unsupported` (the channel cannot send templates) — no
+   *     `param`.
+   *   - `request_invalid` — a field is missing or of the wrong type.
    * - `RoutaInvalidRequestError` (`404`) with `template_media_not_found` when a
    *   header's `mediaId` does not exist **in this project** (another project's
    *   media looks the same), or `channel_not_found`. The API checks the
@@ -107,7 +118,8 @@ export class TemplatesResource {
    * `image/jpeg` and `image/png` (up to 5 MiB), `video` for `video/mp4` (up to
    * 16 MiB), `document` for `application/pdf` (up to 100 MiB). It is not a
    * `Media`: it belongs to the project, only a template header can use it, and
-   * `messages.send()` cannot.
+   * `messages.send()` cannot. It is the sample WhatsApp reviews; each send of
+   * the template names its own file, uploaded with `media.upload()`.
    *
    * **No client-side checks.** The SDK checks neither the size nor the type
    * of `file`, and unlike `media.upload()` there is no `sourceUrl` mode. A
