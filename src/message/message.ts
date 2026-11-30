@@ -21,6 +21,31 @@ export type MessageStatus =
 export type MessageOrigin = 'api' | 'business_app'
 
 /**
+ * What was sent for a template's header: the value of its variable, or the file
+ * of a media header (its id, never a URL).
+ */
+export type MessageTemplateHeaderParameter =
+  | {
+      readonly text: string
+      readonly media_id?: never
+      readonly filename?: never
+    }
+  | {
+      /** The id of a `Media`. */
+      readonly media_id: string
+      /** The file name sent with a document header. */
+      readonly filename?: string
+      readonly text?: never
+    }
+
+/** The value sent for the variable of one URL button of a template. */
+export interface MessageTemplateButtonParameter {
+  /** The button's position in the template's `components.buttons`, from 0. */
+  readonly index: number
+  readonly text: string
+}
+
+/**
  * Every shape a message's `content` can take. This union is deliberately
  * wider than what `messages.send()` accepts — it also covers content types
  * that only ever arrive on an inbound or historical message (media,
@@ -64,6 +89,10 @@ export type MessageContent =
       readonly type: 'template'
       readonly template_id: string
       readonly body_parameters: readonly string[]
+      /** Absent when the template's header takes nothing. */
+      readonly header_parameter?: MessageTemplateHeaderParameter
+      /** Absent when the template takes none. */
+      readonly button_parameters?: readonly MessageTemplateButtonParameter[]
     }
   | { readonly type: 'unsupported' }
 
@@ -88,6 +117,9 @@ export interface Message {
    * set of codes is Routa's own and closed, but the API publishes it as a
    * plain `string`, so this is not narrowed to a union: compare against the
    * codes you handle and treat any other value as "failed, reason unknown".
+   * Among them, `media_unavailable` means a file the message names was removed
+   * before it could be sent, and `provider_payment_issue` that WhatsApp refuses
+   * to send because of how the account pays it, which only its owner can fix.
    */
   readonly failureCode: string | null
   readonly metadata: Record<string, string>
