@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Routa } from '../../src/client'
 import { RoutaInvalidRequestError } from '../../src/domain/errors/routa-invalid-request-error'
+import type { SubmitTemplateParams } from '../../src/template/submit-template'
 import type { TemplateComponentsInput } from '../../src/template/template-components-input'
 import { toTemplateMediaId } from '../../src/template/template-media-id'
 import {
@@ -31,6 +32,11 @@ import { provisionSharedApiKey } from './support/provisioning'
  *   `hasChannelFixture` like the other channel scenarios. Each submission is
  *   recorded in that channel's project and handed to the provider by the API's
  *   worker, so run them against a channel you can litter with test templates.
+ *   The variable-examples scenarios also read `template.submitted` back, which
+ *   needs `events:read`.
+ *
+ * Sending a template with `headerParameter` or `buttonParameters` is **not**
+ * covered: a send needs an approved template, and only WhatsApp approves one.
  */
 
 /** A real 1×1 PNG: the API checks the file's first bytes against the declared type, so a stand-in string would be rejected. */
@@ -480,5 +486,174 @@ describe.skipIf(!hasChannelFixture)(
       )
       expect((error as RoutaInvalidRequestError).param).toBe('name')
     })
+  }
+)
+
+describe.skipIf(!hasChannelFixture)(
+  'submitting templates with variables — real API server, real channel',
+  () => {
+    function withVariables(): Omit<SubmitTemplateParams, 'channel' | 'name'> {
+      return {
+        language: 'pt_BR',
+        category: 'utility',
+        // `{{2}}` comes first in the text: the examples follow the numbers.
+        bodyText: 'Pedido {{2}} de {{1}} enviado.',
+        variableExamples: ['Ana', '1234'],
+        components: {
+          header: { kind: 'text', text: 'Pedido {{1}}', example: 'A-10' },
+          buttons: [
+            { kind: 'quick_reply', text: 'Obrigado' },
+            {
+              kind: 'url',
+              text: 'Rastrear',
+              url: 'https://example.com/track/{{1}}',
+              example: 'abc123',
+            },
+          ],
+        },
+      }
+    }
+
+    const EXPECTED_VARIABLES = [
+      { index: 1, example: 'Ana' },
+      { index: 2, example: '1234' },
+    ]
+
+    const EXPECTED_COMPONENTS = {
+      header: { kind: 'text', text: 'Pedido {{1}}', example: 'A-10' },
+      buttons: [
+        { kind: 'quick_reply', text: 'Obrigado' },
+        {
+          kind: 'url',
+          text: 'Rastrear',
+          url: 'https://example.com/track/{{1}}',
+          example: 'abc123',
+        },
+      ],
+    }
+
+    it('every example is accepted and read back on its variable', async () => {
+      const { routa, channel } = channelClient()
+
+      const submitted = await routa.templates.submit({
+        ...withVariables(),
+        channel,
+        name: templateName(),
+      })
+      const retrieved = await routa.templates.retrieve(submitted.id)
+
+      expect(submitted.status).toBe('submitted')
+      for (const template of [submitted, retrieved]) {
+        expect(template.variables).toEqual(EXPECTED_VARIABLES)
+        expect(template.components).toEqual(EXPECTED_COMPONENTS)
+      }
+    })
+
+    it('the template.submitted event carries the examples', async () => {
+      const { routa, channel } = channelClient()
+      const submitted = await routa.templates.submit({
+        ...withVariables(),
+        channel,
+        name: templateName(),
+      })
+
+      let data: unknown
+      for (let attempt = 0; attempt < 10 && data === undefined; attempt++) {
+        for await (const event of routa.events.list({
+          type: 'template.submitted',
+          limit: 100,
+        })) {
+          if ((event.data as { id?: string }).id === submitted.id) {
+            data = event.data
+          }
+        }
+        if (data === undefined) {
+          await new Promise(resolve => setTimeout(resolve, 500))
+        }
+      }
+
+      expect(data).toMatchObject({
+        variables: EXPECTED_VARIABLES,
+        components: EXPECTED_COMPONENTS,
+      })
+    })
+
+    const REFUSALS: ReadonlyArray<{
+      readonly title: string
+      readonly override: Partial<SubmitTemplateParams>
+      readonly param: string
+      readonly details: Record<string, string | number>
+    }> = [
+      {
+        title: 'no variableExamples for a body with variables',
+        override: { variableExamples: undefined as unknown as string[] },
+        param: 'variable_examples',
+        details: { reason: 'body_examples_required', expected: 2 },
+      },
+      {
+        title: 'one example for two variables',
+        override: { variableExamples: ['Ana'] },
+        param: 'variable_examples',
+        details: {
+          reason: 'body_examples_count_mismatch',
+          expected: 2,
+          got: 1,
+        },
+      },
+      {
+        title: 'a blank body example',
+        override: { variableExamples: ['Ana', '  '] },
+        param: 'variable_examples.1',
+        details: { reason: 'body_example_empty' },
+      },
+      {
+        title: 'a text header with a variable and no example',
+        override: {
+          components: { header: { kind: 'text', text: 'Pedido {{1}}' } },
+        },
+        param: 'components.header.example',
+        details: { reason: 'header_example_missing' },
+      },
+      {
+        title: 'a url button with a variable and no example',
+        override: {
+          components: {
+            buttons: [
+              { kind: 'quick_reply', text: 'Obrigado' },
+              {
+                kind: 'url',
+                text: 'Rastrear',
+                url: 'https://example.com/track/{{1}}',
+              },
+            ],
+          },
+        },
+        param: 'components.buttons.1.example',
+        details: { reason: 'button_example_missing' },
+      },
+    ]
+
+    it.each(REFUSALS)(
+      '422 template_variables_invalid — $title',
+      async ({ override, param, details }) => {
+        const { routa, channel } = channelClient()
+
+        const error = await routa.templates
+          .submit({
+            ...withVariables(),
+            ...override,
+            channel,
+            name: templateName(),
+          })
+          .catch((e: unknown) => e)
+
+        expect(error).toBeInstanceOf(RoutaInvalidRequestError)
+        const apiError = error as RoutaInvalidRequestError
+        expect(apiError.statusCode).toBe(422)
+        expect(apiError.code).toBe('template_variables_invalid')
+        expect(apiError.param).toBe(param)
+        expect(apiError.details).toEqual(details)
+      }
+    )
   }
 )
