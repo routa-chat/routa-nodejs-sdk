@@ -261,3 +261,39 @@ describe('parseTemplate() — fields that already existed', () => {
     })
   })
 })
+
+describe('parseTemplate() — variable examples', () => {
+  it('keeps the example of each body variable, and no key where there is none', () => {
+    const template = parseTemplate(
+      rawTemplate({ variables: [{ index: 1, example: 'Ana' }, { index: 2 }] })
+    )
+
+    expect(template.variables).toStrictEqual([
+      { index: 1, example: 'Ana' },
+      { index: 2 },
+    ])
+  })
+
+  it('keeps the example of a text header and of a url button', () => {
+    const template = parseTemplate(
+      rawTemplate({
+        components: {
+          header: { kind: 'text', text: 'Order {{1}}', example: 'A-10' },
+          buttons: [
+            {
+              kind: 'url',
+              text: 'Track',
+              url: 'https://example.com/{{1}}',
+              example: 'abc123',
+            },
+          ],
+        },
+      })
+    )
+
+    const header = template.components?.header
+    const button = template.components?.buttons?.[0]
+    expect(header?.kind === 'text' ? header.example : undefined).toBe('A-10')
+    expect(button?.kind === 'url' ? button.example : undefined).toBe('abc123')
+  })
+})
