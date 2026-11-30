@@ -122,3 +122,25 @@ describe('parseMessage() — failureCode', () => {
     expect(parseMessage(rawMessage()).failureCode).toBeNull()
   })
 })
+
+describe('parseMessage() — template header and button parameters', () => {
+  it.each([
+    { text: 'A-10' },
+    {
+      media_id: 'med_01J8XA1B2C3D4E5F6G7H8J9K0M',
+      filename: 'invoice.pdf',
+    },
+  ])('keeps header_parameter %o and button_parameters as sent', parameter => {
+    const content = {
+      type: 'template',
+      template_id: 'tmpl_01J8XA1B2C3D4E5F6G7H8J9K0M',
+      body_parameters: ['Ana'],
+      header_parameter: parameter,
+      button_parameters: [{ index: 1, text: 'abc123' }],
+    } as const
+
+    const message = parseMessage(rawMessage({ content }))
+
+    expect(message.content).toStrictEqual(content)
+  })
+})
