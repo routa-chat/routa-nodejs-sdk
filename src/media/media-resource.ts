@@ -22,8 +22,9 @@ export class MediaResource {
    *
    * The upload is synchronous: on success the `Media` is already `ready` and
    * carries a signed `url`, valid for 15 minutes — `retrieve()` issues a fresh
-   * one. Keep the `id`; `messages.send()` does not accept media yet, so nothing
-   * in this SDK consumes it.
+   * one. Keep the `id`: `messages.send()` takes it as the file of a template's
+   * media header (`template.headerParameter.mediaId`). No method sends a media
+   * message of its own yet.
    *
    * **No client-side checks.** The SDK validates neither the size nor the type
    * of `file` — the API is the source of truth, and a rule copied here would
