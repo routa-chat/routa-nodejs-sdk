@@ -9,7 +9,11 @@ import { toTemplateMediaId } from './template-media-id'
 
 /** Wire shape of a template header: identical to `TemplateHeader`, except that a media id is a plain string. */
 export type RawTemplateHeader =
-  | { readonly kind: 'text'; readonly text: string }
+  | {
+      readonly kind: 'text'
+      readonly text: string
+      readonly example?: string
+    }
   | {
       readonly kind: 'media'
       readonly format: TemplateHeaderMediaFormat
