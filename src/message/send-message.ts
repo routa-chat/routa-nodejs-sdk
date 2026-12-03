@@ -83,7 +83,10 @@ export interface SendMessageTemplateParams {
  */
 export type SendMessageParams = {
   readonly channel: string
-  /** Recipient address in E.164 format, e.g. `+5581999999999`. The leading `+` is optional — `5581999999999` is accepted too. */
+  /**
+   * Recipient address in E.164 format, e.g. `+5581999999999`. The leading `+` is optional — `5581999999999` is accepted too.
+   * The `from` of an inbound message works as it came, including a Brazilian mobile without its ninth digit (`558192311225`).
+   */
   readonly to: string
   readonly metadata?: Record<string, string>
   /** Reused across every retry of this call instead of letting the SDK generate one. */
