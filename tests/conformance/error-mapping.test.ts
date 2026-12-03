@@ -129,6 +129,49 @@ describe.skipIf(!apiReachable)('error mapping — real API server', () => {
     expect((error as RoutaInvalidRequestError).statusCode).toBe(422)
   })
 
+  it('a Brazilian `to` without the ninth digit, as the provider delivers it, is not invalid_recipient', async () => {
+    const { apiKey } = await provisionSharedApiKey(BASE_URL, ['messages:write'])
+    const routa = new Routa({
+      apiKey: apiKey.secret,
+      baseURL: BASE_URL,
+      maxRetries: 0,
+    })
+
+    // The recipient is checked before the channel, so reaching
+    // `channel_not_found` proves the number itself was accepted.
+    const error = await routa.messages
+      .send({
+        channel: 'chan_doesnotexist',
+        to: '558192311225',
+        text: 'hi',
+      })
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(RoutaInvalidRequestError)
+    expect((error as RoutaInvalidRequestError).code).toBe('channel_not_found')
+  })
+
+  it('422 invalid_recipient — a Brazilian number whose area code does not exist', async () => {
+    const { apiKey } = await provisionSharedApiKey(BASE_URL, ['messages:write'])
+    const routa = new Routa({
+      apiKey: apiKey.secret,
+      baseURL: BASE_URL,
+      maxRetries: 0,
+    })
+
+    const error = await routa.messages
+      .send({
+        channel: 'chan_doesnotexist',
+        to: '+552092311225',
+        text: 'hi',
+      })
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(RoutaInvalidRequestError)
+    expect((error as RoutaInvalidRequestError).code).toBe('invalid_recipient')
+    expect((error as RoutaInvalidRequestError).statusCode).toBe(422)
+  })
+
   it('422 request_invalid — a `to` that fails the route format check, named in param', async () => {
     const { apiKey } = await provisionSharedApiKey(BASE_URL, ['messages:write'])
     const routa = new Routa({
